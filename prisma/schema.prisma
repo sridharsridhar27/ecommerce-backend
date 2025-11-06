@@ -1,0 +1,268 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  user
+  admin
+}
+
+/**
+ * =====================================================
+ * 👤 USER MODEL
+ * =====================================================
+ */
+model User {
+  id            String   @id @default(cuid())
+  name          String?
+  email         String   @unique @db.VarChar(320)
+  password      String
+  role          Role     @default(user)
+  avatarUrl     String?
+  phone         String? // Optional phone number
+  expoPushToken String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt // ✅ Added default(now())
+
+  // 🛒 Relations
+  carts     Cart[]
+  orders    Order[]
+  address   Address[]
+  wishlists Wishlist[] // 💖 One user can have many wishlist items
+
+  @@index([email])
+  @@map("users")
+}
+
+/**
+ * =====================================================
+ * 🏷 ENUMS
+ * =====================================================
+ */
+enum BannerPosition {
+  TOP
+  BOTTOM
+}
+
+/**
+ * =====================================================
+ * 📢 BANNERS
+ * =====================================================
+ */
+model Banner {
+  id        String         @id @default(cuid())
+  title     String?
+  imageUrl  String
+  position  BannerPosition
+  createdAt DateTime       @default(now())
+}
+
+/**
+ * =====================================================
+ * 🗂 CATEGORY & SUBCATEGORY
+ * =====================================================
+ */
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  imageUrl  String
+  createdAt DateTime @default(now())
+
+  // 🔁 Relations
+  subcategories Subcategory[]
+}
+
+model Subcategory {
+  id         String   @id @default(cuid())
+  name       String
+  imageUrl   String
+  categoryId String
+  createdAt  DateTime @default(now())
+
+  // 🔁 Relations
+  category Category  @relation(fields: [categoryId], references: [id])
+  products Product[]
+}
+
+/**
+ * =====================================================
+ * 📦 PRODUCT
+ * =====================================================
+ */
+model Product {
+  id            String   @id @default(cuid())
+  title         String
+  price         Float
+  stock         Int      @default(0)
+  categoryId    String
+  subcategoryId String
+  description   String?
+  images        String[]
+  rating        Float    @default(0)
+  ratingCount   Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  // 🔁 Relations
+  subcategory  Subcategory @relation(fields: [subcategoryId], references: [id])
+  cartItems    CartItem[]
+  orderItems   OrderItem[] // ✅ FIXED: Added opposite relation for OrderItem
+  wishlistedBy Wishlist[]
+
+  // ⚡ Indexes for faster search/filter
+  @@index([title])
+  @@index([price])
+}
+
+/**
+ * =====================================================
+ * 🛒 CART & CART ITEM
+ * =====================================================
+ */
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    String     @unique // ✅ ensures one cart per user
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        Int      @id @default(autoincrement())
+  cartId    Int
+  productId String
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // 🔁 Relations
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([cartId, productId])
+}
+
+// =============================
+// 🏠 Address model
+// =============================
+model Address {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  line1     String
+  city      String
+  state     String
+  pincode   String
+  phone     String
+  createdAt DateTime @default(now())
+
+  user  User    @relation(fields: [userId], references: [id])
+  Order Order[]
+
+  @@map("addresses")
+}
+
+// =============================
+// 🧾 Order model
+// =============================
+// =============================
+// 🧾 ORDER MODEL (Stripe + COD)
+// =============================
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+enum PaymentMethod {
+  STRIPE
+  COD
+}
+
+model Order {
+  id            Int           @id @default(autoincrement())
+  userId        String
+  totalAmount   Float
+  paymentMethod PaymentMethod @default(COD)
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentId     String?
+  addressId     Int
+  status        OrderStatus   @default(PENDING)
+  trackingId    String?       @unique
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime?     @updatedAt
+
+  // 🔁 Relations
+  user          User             @relation(fields: [userId], references: [id])
+  address       Address          @relation(fields: [addressId], references: [id])
+  statusHistory OrderStatusLog[]
+  items         OrderItem[]      @relation("OrderToOrderItem")
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  productId String
+  quantity  Int
+  price     Float
+  createdAt DateTime @default(now())
+
+  // 🔁 Relations
+  order     Order    @relation("OrderToOrderItem", fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+
+
+// =============================
+// 🕓 ORDER STATUS LOG
+// =============================
+
+model OrderStatusLog {
+  id        Int         @id @default(autoincrement())
+  orderId   Int
+  status    OrderStatus
+  message   String?
+  createdAt DateTime    @default(now())
+
+  // 🔁 Relations
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+/**
+ * =====================================================
+ * 💖 WISHLIST
+ * =====================================================
+ */
+model Wishlist {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+
+  // 🔁 Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId]) // ✅ Prevent duplicate entries
+  @@index([userId])
+  @@index([productId])
+}
